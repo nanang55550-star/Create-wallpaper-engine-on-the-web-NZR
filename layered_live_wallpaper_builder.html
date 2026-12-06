@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Layered Live Wallpaper Builder</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">Layered Live Wallpaper Builder</h1>
+          <p class="brand-subtitle">WebGL 3-Layer Compositor &amp; GPU Chroma Key</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="title-group">
+          <label class="aspect-label" for="wallpaper-title-input">Judul</label>
+          <input id="wallpaper-title-input" class="text-input" type="text" value="Layered Live Wallpaper" placeholder="Nama wallpaper...">
+        </div>
+        <div class="aspect-group">
+          <label class="aspect-label" for="aspect-select">Rasio Kanvas</label>
+          <select id="aspect-select" class="select-input">
+            <option value="720x1600">9:16 Potret (720×1600)</option>
+            <option value="1080x1920">9:16 Full HD (1080×1920)</option>
+            <option value="1920x1080">16:9 Lanskap (1920×1080)</option>
+            <option value="1280x720">16:9 HD (1280×720)</option>
+            <option value="1080x1080">1:1 Persegi (1080×1080)</option>
+          </select>
+        </div>
+        <button id="export-html-btn" class="btn btn-secondary" type="button" title="Ekspor sebagai 1 file HTML mandiri (tanpa ZIP)">
+          Export 1-File HTML
+        </button>
+        <button id="export-mpkg-btn" class="btn btn-secondary" type="button" title="Paket Scene PKGM0019 untuk Wallpaper Engine Android">
+          Export .mpkg (Mobile)
+        </button>
+        <button id="export-btn" class="btn btn-primary" type="button">
+          Export ZIP Package
+        </button>
+      </div>
+    </header>
+
+    <div id="error-banner" class="alert-banner" role="alert" hidden>
+      <span id="error-message"></span>
+      <button id="error-dismiss" class="btn btn-ghost" type="button" aria-label="Tutup peringatan">Tutup</button>
+    </div>
+
+    <main class="workspace">
+      <section class="stage-panel" aria-label="Pratinjau Kanvas WebGL">
+        <div class="stage-toolbar">
+          <div class="stage-toolbar-left">
+            <span id="resolution-badge" class="badge">720 × 1600</span>
+            <span id="fps-badge" class="badge badge-live">60 FPS WebGL</span>
+          </div>
+          <div class="stage-toolbar-right">
+            <label class="bg-color-control" title="Warna Latar Kanvas">
+              <span>Latar</span>
+              <input id="ctrl-bg-color" type="color" value="#000000" aria-label="Warna Latar Kanvas">
+            </label>
+            <button id="play-pause-btn" hidden class="btn btn-ghost" type="button" title="Jeda/Putar semua video">Jeda Video</button>
+            <button id="snapshot-btn" class="btn btn-ghost" type="button" title="Unduh tangkapan layar PNG">Snapshot PNG</button>
+          </div>
+        </div>
+
+        <div id="canvas-frame" class="canvas-frame">
+          <canvas id="preview-canvas" width="720" height="1600"></canvas>
+          <div id="stage-empty" class="stage-empty-overlay">
+            <p class="stage-empty-title">Belum Ada Media</p>
+            <p class="stage-empty-desc">Pilih atau seret foto/video ke sini pada tab Background, Midground, atau Foreground untuk memulai.</p>
+          </div>
+        </div>
+
+        <div id="eyedropper-hint" class="eyedropper-hint" hidden>
+          Mode Eyedropper aktif: klik atau ketuk piksel pada kanvas pratinjau untuk mengambil warna kunci.
+        </div>
+      </section>
+
+      <aside class="inspector-panel" aria-label="Kontrol Layer">
+        <div class="layer-tabs" role="tablist" aria-label="Pilih Layer">
+          <button class="layer-tab" role="tab" type="button" data-layer="0" aria-selected="true" id="tab-0">
+            <span>Background</span>
+            <span class="layer-tab-sub" id="tab-sub-0">Kosong</span>
+          </button>
+          <button class="layer-tab" role="tab" type="button" data-layer="1" aria-selected="false" id="tab-1">
+            <span>Midground</span>
+            <span class="layer-tab-sub" id="tab-sub-1">Kosong</span>
+          </button>
+          <button class="layer-tab" role="tab" type="button" data-layer="2" aria-selected="false" id="tab-2">
+            <span>Foreground</span>
+            <span class="layer-tab-sub" id="tab-sub-2">Kosong</span>
+          </button>
+        </div>
+
+        <div class="inspector-body">
+          <section class="control-section" aria-labelledby="group-heading">
+            <div class="section-header">
+              <h2 id="group-heading" class="section-title">Foto di Grup Ini</h2>
+              <button id="add-photo-btn" class="btn btn-secondary btn-sm" type="button">+ Tambah Foto</button>
+            </div>
+            <div id="layer-list" class="layer-list"></div>
+            <input id="media-add-input" class="file-input-hidden" type="file" multiple accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+          </section>
+
+          <!-- Media Section -->
+          <section class="control-section" aria-labelledby="media-heading">
+            <div class="section-header">
+              <h2 id="media-heading" class="section-title">Sumber Media</h2>
+              <div class="section-header-actions">
+                <label class="visibility-toggle" title="Tampilkan atau sembunyikan layer">
+                  <input id="ctrl-layer-visible" type="checkbox" checked>
+                  <span>Tampil</span>
+                </label>
+                <span id="layer-type-badge" class="badge">Kosong</span>
+              </div>
+            </div>
+
+            <div id="media-dropzone" class="media-card">
+              <input
+                id="media-file-input"
+                class="file-input-hidden"
+                type="file"
+                accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp"
+              >
+              <div class="media-meta">
+                <span id="media-filename" class="media-filename media-empty">Belum ada file dipilih</span>
+                <span id="media-dims" class="field-value"></span>
+              </div>
+              <div class="media-actions">
+                <button id="choose-media-btn" class="btn btn-secondary" type="button">Ganti Foto</button>
+                <button id="clear-media-btn" class="btn btn-danger-ghost" type="button" disabled>Hapus</button>
+              </div>
+            </div>
+          </section>
+
+          <!-- Transform Section -->
+          <section class="control-section" aria-labelledby="transform-heading">
+            <div class="section-header">
+              <h2 id="transform-heading" class="section-title">Transformasi Layer</h2>
+              <button id="reset-transform-btn" class="btn btn-ghost" type="button">Reset</button>
+            </div>
+
+            <div class="field-row">
+              <span class="field-label">Object Fit</span>
+              <div class="segmented-group" role="group" aria-label="Object Fit">
+                <button class="segmented-btn" type="button" data-fit="cover" aria-pressed="true">Cover</button>
+                <button class="segmented-btn" type="button" data-fit="contain" aria-pressed="false">Contain</button>
+                <button class="segmented-btn" type="button" data-fit="stretch" aria-pressed="false">Stretch</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-scale">Scale</label>
+                <span id="val-scale" class="field-value">1.00×</span>
+              </div>
+              <input id="ctrl-scale" type="range" min="0.10" max="3.00" step="0.01" value="1.00">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-pos-x">Position X</label>
+                <span id="val-pos-x" class="field-value">0.00</span>
+              </div>
+              <input id="ctrl-pos-x" type="range" min="-1.00" max="1.00" step="0.01" value="0.00">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-pos-y">Position Y</label>
+                <span id="val-pos-y" class="field-value">0.00</span>
+              </div>
+              <input id="ctrl-pos-y" type="range" min="-1.00" max="1.00" step="0.01" value="0.00">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-rotation">Rotation</label>
+                <span id="val-rotation" class="field-value">0°</span>
+              </div>
+              <input id="ctrl-rotation" type="range" min="-180" max="180" step="1" value="0">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-opacity">Opacity</label>
+                <span id="val-opacity" class="field-value">1.00</span>
+              </div>
+              <input id="ctrl-opacity" type="range" min="0.00" max="1.00" step="0.01" value="1.00">
+            </div>
+
+            <div class="field-row">
+              <label class="field-label" for="ctrl-blend-mode">Blend Mode</label>
+              <select id="ctrl-blend-mode" class="select-input select-full">
+                <option value="normal">Normal</option>
+                <option value="add">Add (Linear Dodge)</option>
+                <option value="screen">Screen</option>
+                <option value="multiply">Multiply</option>
+              </select>
+            </div>
+
+            <div class="field-row">
+              <span class="field-label">Flip &amp; Parallax</span>
+              <div class="flip-row">
+                <button id="btn-flip-x" class="btn btn-secondary btn-sm" type="button" aria-pressed="false">Flip H</button>
+                <button id="btn-flip-y" class="btn btn-secondary btn-sm" type="button" aria-pressed="false">Flip V</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-parallax">Mouse Parallax</label>
+                <span id="val-parallax" class="field-value">0.00</span>
+              </div>
+              <input id="ctrl-parallax" type="range" min="0.00" max="0.25" step="0.01" value="0.00">
+            </div>
+
+            <div id="video-speed-row" class="field-row" hidden>
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-playback-rate">Kecepatan Video</label>
+                <span id="val-playback-rate" class="field-value">1.00×</span>
+              </div>
+              <input id="ctrl-playback-rate" type="range" min="0.25" max="2.00" step="0.05" value="1.00">
+            </div>
+          </section>
+
+          <!-- Color Adjustments Section -->
+          <section class="control-section" aria-labelledby="color-heading">
+            <div class="section-header">
+              <h2 id="color-heading" class="section-title">Penyesuaian Warna</h2>
+              <button id="reset-color-btn" class="btn btn-ghost" type="button">Reset</button>
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-brightness">Brightness</label>
+                <span id="val-brightness" class="field-value">1.00</span>
+              </div>
+              <input id="ctrl-brightness" type="range" min="0.00" max="2.00" step="0.01" value="1.00">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-contrast">Contrast</label>
+                <span id="val-contrast" class="field-value">1.00</span>
+              </div>
+              <input id="ctrl-contrast" type="range" min="0.00" max="2.00" step="0.01" value="1.00">
+            </div>
+
+            <div class="field-row">
+              <div class="field-label-row">
+                <label class="field-label" for="ctrl-saturation">Saturation</label>
+                <span id="val-saturation" class="field-value">1.00</span>
+              </div>
+              <input id="ctrl-saturation" type="range" min="0.00" max="2.00" step="0.01" value="1.00">
+            </div>
+          </section>
+
+          <!-- Chroma Key Section (OFF by default) -->
+          <section id="chroma-section" class="control-section" aria-labelledby="chroma-heading">
+            <div class="section-header">
+              <h2 id="chroma-heading" class="section-title">Chroma Key (GPU)</h2>
+              <span class="badge">Video &amp; Foto</span>
+            </div>
+
+            <div id="chroma-card" class="chroma-card" hidden>
+              <div class="toggle-row">
+                <label class="field-label" for="ctrl-chroma-enable">Enable Chroma Key</label>
+                <label class="toggle-switch">
+                  <input id="ctrl-chroma-enable" type="checkbox">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+
+              <div id="chroma-params" class="chroma-params" hidden>
+                <div class="field-row">
+                  <label class="field-label" for="ctrl-chroma-color">Warna Kunci (Hex / RGB)</label>
+                  <div class="color-picker-row">
+                    <input id="ctrl-chroma-color" class="color-swatch-input" type="color" value="#00ff00" aria-label="Pilih warna Chroma Key">
+                    <span id="val-chroma-hex" class="hex-readout">#00FF00</span>
+                    <button id="eyedropper-btn" class="btn btn-secondary" type="button" aria-pressed="false">
+                      Eyedropper
+                    </button>
+                  </div>
+                </div>
+
+                <div class="field-row">
+                  <div class="field-label-row">
+                    <label class="field-label" for="ctrl-similarity">Similarity</label>
+                    <span id="val-similarity" class="field-value">0.35</span>
+                  </div>
+                  <input id="ctrl-similarity" type="range" min="0.00" max="1.00" step="0.01" value="0.35">
+                </div>
+
+                <div class="field-row">
+                  <div class="field-label-row">
+                    <label class="field-label" for="ctrl-smoothness">Smoothness</label>
+                    <span id="val-smoothness" class="field-value">0.08</span>
+                  </div>
+                  <input id="ctrl-smoothness" type="range" min="0.00" max="0.50" step="0.01" value="0.08">
+                </div>
+
+                <div class="field-row">
+                  <div class="field-label-row">
+                    <label class="field-label" for="ctrl-spill">Spill Suppression</label>
+                    <span id="val-spill" class="field-value">0.50</span>
+                  </div>
+                  <input id="ctrl-spill" type="range" min="0.00" max="1.00" step="0.01" value="0.50">
+                </div>
+              </div>
+            </div>
+
+            <p id="chroma-video-only-note" class="media-empty">
+              Muat file foto atau video pada layer ini untuk mengaktifkan modul Chroma Key.
+            </p>
+          </section>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="webgl_engine.js"></script>
+  <script src="exporter.js"></script>
+</body>
+</html>
